@@ -41,18 +41,33 @@ export async function listItems(): Promise<Item[]> {
   `) as Item[];
 }
 
-export async function insertItem(fields: {
-  url: string;
-  title: string | null;
-  image_url: string | null;
-  store: string | null;
-}): Promise<Item> {
+/**
+ * Add a link, or return the row already holding it. Received items don't count,
+ * so something can be wished for again after it arrives.
+ */
+export async function addOrFindItem(
+  url: string,
+  store: string | null,
+): Promise<{ item: Item; created: boolean }> {
   const rows = (await sql`
-    insert into items (url, title, image_url, store)
-    values (${fields.url}, ${fields.title}, ${fields.image_url}, ${fields.store})
-    returning id, url, title, image_url, store, status, created_at, focal_x, focal_y
-  `) as Item[];
-  return rows[0];
+    with existing as (
+      select id, url, title, image_url, store, status, created_at, focal_x, focal_y
+      from items
+      where url = ${url} and status <> 'received'
+      order by created_at
+      limit 1
+    ), inserted as (
+      insert into items (url, store)
+      select ${url}, ${store}
+      where not exists (select 1 from existing)
+      returning id, url, title, image_url, store, status, created_at, focal_x, focal_y
+    )
+    select *, false as created from existing
+    union all
+    select *, true as created from inserted
+  `) as (Item & { created: boolean })[];
+  const { created, ...item } = rows[0];
+  return { item, created };
 }
 
 export async function setStatus(id: string, status: ItemStatus): Promise<void> {

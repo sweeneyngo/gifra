@@ -1,28 +1,29 @@
 import { verifyKey } from "discord-interactions";
 import { after } from "next/server";
 import {
-  insertItem,
-  updateItemMeta,
   findItemsByQuery,
   listItems,
   setStatus,
   deleteItem,
 } from "@/lib/db";
-import { enrich, storeName } from "@/lib/enrich";
-import { getOption } from "@/lib/discord";
+import { editReply, getOption, readLinkPreview } from "@/lib/discord";
+import { itemLabel } from "@/lib/url";
+import { saveWishlistItem } from "@/lib/wishlist";
 
-// Give the background enrichment room to finish.
-export const maxDuration = 30;
+// Give the background work (scrape + Discord preview fallback) room to finish.
+export const maxDuration = 60;
 
 // Discord interaction & response type constants.
 const PING = 1;
 const APPLICATION_COMMAND = 2;
 const PONG = 1;
 const CHANNEL_MESSAGE = 4;
+const DEFERRED_MESSAGE = 5;
 const EPHEMERAL = 64;
 
 interface Interaction {
   type: number;
+  application_id: string;
   token: string;
   data?: { name?: string; options?: { name: string; value: unknown }[] };
   member?: { user?: { id?: string } };
@@ -33,6 +34,32 @@ function reply(content: string, ephemeral = false): Response {
   return Response.json({
     type: CHANNEL_MESSAGE,
     data: { content, ...(ephemeral ? { flags: EPHEMERAL } : {}) },
+  });
+}
+
+/**
+ * Acknowledge now, answer later. Discord drops an interaction that isn't
+ * answered within 3s, which a cold database alone can exceed, so commands do
+ * all their I/O in `work` and its text replaces the "thinking…" placeholder.
+ */
+function defer(
+  body: Interaction,
+  work: () => Promise<string>,
+  ephemeral = false,
+): Response {
+  after(async () => {
+    let content: string;
+    try {
+      content = await work();
+    } catch (err) {
+      console.error("[discord] command failed:", err);
+      content = "⚠️ Something went wrong. Please try again.";
+    }
+    await editReply(body, content);
+  });
+  return Response.json({
+    type: DEFERRED_MESSAGE,
+    ...(ephemeral ? { data: { flags: EPHEMERAL } } : {}),
   });
 }
 
@@ -83,73 +110,52 @@ const STATUS_EMOJI: Record<string, string> = {
   received: "✅",
 };
 
-async function handleList(body: Interaction): Promise<Response> {
+function handleList(body: Interaction): Response {
   const denied = ownerGate(body);
   if (denied) return denied;
 
-  const items = await listItems();
-  if (items.length === 0) return reply("The wishlist is empty.", true);
+  return defer(
+    body,
+    async () => {
+      const items = await listItems();
+      if (items.length === 0) return "The wishlist is empty.";
 
-  const lines = items.map((i) => {
-    const label = i.title ?? i.url;
-    const where = i.store ? ` _(${i.store})_` : "";
-    return `${STATUS_EMOJI[i.status] ?? "•"} ${label}${where}`;
-  });
+      const lines = items.map((i) => {
+        const where = i.store ? ` _(${i.store})_` : "";
+        return `${STATUS_EMOJI[i.status] ?? "•"} ${itemLabel(i)}${where}`;
+      });
 
-  let listText = lines.join("\n");
-  if (listText.length > 1900) listText = listText.slice(0, 1900) + "\n… (truncated)";
-
-  return reply(`**Wishlist — ${items.length} item(s)**\n${listText}`, true);
+      let listText = lines.join("\n");
+      if (listText.length > 1900) listText = listText.slice(0, 1900) + "\n… (truncated)";
+      return `**Wishlist — ${items.length} item(s)**\n${listText}`;
+    },
+    true,
+  );
 }
 
-async function handleWishlist(body: Interaction): Promise<Response> {
-  const url = body.data ? getOption(body.data, "url") : null;
+function handleWishlist(body: Interaction): Response {
+  const url = body.data ? getOption(body.data, "url")?.trim() : null;
   if (!url || !/^https?:\/\//i.test(url)) {
     return reply("⚠️ That doesn't look like a link.", true);
   }
 
-  const store = storeName(url);
-
-  // Save the item SYNCHRONOUSLY so it's never lost — even if the background
-  // enrichment below gets frozen/killed after the response is sent.
-  let itemId: string;
-  try {
-    const item = await insertItem({
-      url,
-      title: null,
-      image_url: null,
-      store,
+  return defer(body, async () => {
+    const { item, created } = await saveWishlistItem(url, async () => {
+      // Post the link so Discord previews it, then borrow that preview.
+      await editReply(body, `⏳ Saved, fetching details: ${url}`);
+      return readLinkPreview(body);
     });
-    itemId = item.id;
-  } catch (err) {
-    return reply(`⚠️ Couldn't save that: ${String(err)}`, true);
-  }
-
-  // Best-effort: fill in title/image after responding. Non-critical.
-  after(async () => {
-    try {
-      const data = await enrich(url);
-      if (data.title || data.image_url) {
-        await updateItemMeta(
-          itemId,
-          data.title,
-          data.image_url,
-          data.focal_x,
-          data.focal_y,
-        );
-      }
-    } catch {
-      /* item is already saved; it just keeps the URL as its label */
-    }
+    const from = item.store ? ` from **${item.store}**` : "";
+    return created
+      ? `✅ Added${from}: **${itemLabel(item)}**\n${item.url}`
+      : `📌 Already on the list: **${itemLabel(item)}**\n${item.url}`;
   });
-
-  return reply(`✅ Added${store ? ` from **${store}**` : ""}: ${url}`);
 }
 
-async function handleManage(
+function handleManage(
   body: Interaction,
   name: "received" | "remove",
-): Promise<Response> {
+): Response {
   // Owner gate (defense-in-depth alongside the command's default permissions).
   const denied = ownerGate(body);
   if (denied) return denied;
@@ -157,23 +163,27 @@ async function handleManage(
   const query = body.data ? getOption(body.data, "query") : null;
   if (!query) return reply("Give me a search term.", true);
 
-  const matches = await findItemsByQuery(query, 5);
-  if (matches.length === 0) {
-    return reply(`No item matches “${query}”.`, true);
-  }
+  return defer(
+    body,
+    async () => {
+      const matches = await findItemsByQuery(query, 5);
+      if (matches.length === 0) return `No item matches “${query}”.`;
 
-  const item = matches[0];
-  const label = item.title ?? item.url;
-  const extra =
-    matches.length > 1
-      ? ` _(${matches.length} matched — picked the newest)_`
-      : "";
+      const item = matches[0];
+      const label = itemLabel(item);
+      const extra =
+        matches.length > 1
+          ? ` _(${matches.length} matched — picked the newest)_`
+          : "";
 
-  if (name === "received") {
-    await setStatus(item.id, "received");
-    return reply(`✅ Marked received: **${label}**${extra}`, true);
-  }
+      if (name === "received") {
+        await setStatus(item.id, "received");
+        return `✅ Marked received: **${label}**${extra}`;
+      }
 
-  await deleteItem(item.id);
-  return reply(`🗑️ Removed: **${label}**${extra}`, true);
+      await deleteItem(item.id);
+      return `🗑️ Removed: **${label}**${extra}`;
+    },
+    true,
+  );
 }

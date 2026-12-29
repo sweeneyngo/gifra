@@ -20,8 +20,26 @@ to bots — those links still save, just with less rich data.
 /wishlist <url>
    → POST /api/discord     (Ed25519 signature verified)
    → reply "type 5" deferred ack   (beats Discord's 3s deadline)
-   → after(): scrape OG tags → insert row → PATCH reply "✅ Added: <title>"
+   → after(): insert row (or reuse the existing one) → scrape OG tags
+              → PATCH reply "✅ Added: <title>"
 ```
+
+If the store blocks our server, the title and image come from Discord's own link
+preview instead. Adding a link that's already listed never duplicates it; it
+retries the scrape if the first one came up empty.
+
+## Stored copies
+
+Anything fetched from another site is kept in Postgres and reused:
+
+- **Covers** — `/api/img/<key>` downloads each image once, shrinks it to WebP and
+  stores it in `image_cache`; the CDN serves it from then on.
+- **Canvas tiles** — the cron's latest download lives in `wplace_live` and backs
+  every dashboard view.
+- **Page and AniList data** — columns on `items`, `games` and `anime`.
+
+Run `db:init` after pulling to create these tables. Until then the site still
+works, but refetches.
 
 ## Setup
 

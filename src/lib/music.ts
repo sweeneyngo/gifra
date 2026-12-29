@@ -13,7 +13,7 @@ export interface Song {
   genres: string[];
   statusTags: string[]; // e.g. "tentative" — status-type tags (ambiguity flag)
   singers: string[];
-  artUrl: string | null; // presigned cover-art URL (24h)
+  artUrl: string | null; // presigned cover-art URL (24–48h)
   // Audio specs (for the info panel)
   audioFormat: string | null;
   bitrate: number | null; // kbps
@@ -83,7 +83,7 @@ export async function listSongs(): Promise<Song[]> {
     order by s.title
   `) as Row[];
 
-  // Presign cover art in parallel (24h; the library view is long-lived).
+  // Presign cover art in parallel (valid 24h+; the library view is long-lived).
   return Promise.all(
     rows.map(async (r) => ({
       hashId: r.hash_id,
@@ -97,7 +97,7 @@ export async function listSongs(): Promise<Song[]> {
       genres: r.genres ?? [],
       statusTags: r.status_tags ?? [],
       singers: r.singers ?? [],
-      artUrl: r.art_key ? await presign(r.art_key, 24 * 3600) : null,
+      artUrl: r.art_key ? await presign(r.art_key, 48 * 3600, { stableDaily: true }) : null,
       audioFormat: r.audio_format,
       bitrate: r.bitrate || null,
       sampleRate: r.sample_rate || null,

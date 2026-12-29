@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Item } from "@/lib/db";
+import { itemLabel } from "@/lib/url";
 import { CoverArt } from "./CoverArt";
 import { EditButton } from "./EditButton";
 import { ItemEditor } from "./ItemEditor";
@@ -26,6 +27,7 @@ function ItemCard({
   onEdit: (t: EditTarget) => void;
 }) {
   const received = item.status === "received";
+  const label = itemLabel(item);
   return (
     <div className={`card${received ? " received" : ""}`}>
       <a
@@ -33,7 +35,7 @@ function ItemCard({
         target="_blank"
         rel="noreferrer"
         className="thumb"
-        aria-label={item.title ?? "item"}
+        aria-label={label}
       >
         <CoverArt
           src={item.image_url}
@@ -44,7 +46,7 @@ function ItemCard({
 
       <div className="body">
         <a href={item.url} target="_blank" rel="noreferrer" className="name">
-          {item.title ?? item.url}
+          {label}
         </a>
 
         <div className="meta-row">
@@ -54,10 +56,10 @@ function ItemCard({
             {dateFmt.format(new Date(item.created_at))}
           </div>
           <div className="row-actions">
-            {item.title && (
+            {label !== item.url && (
               <a
                 className="compare-btn"
-                href={`https://www.google.com/search?tbm=shop&q=${encodeURIComponent(item.title)}`}
+                href={`https://www.google.com/search?tbm=shop&q=${encodeURIComponent(label)}`}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Compare prices on Google Shopping"

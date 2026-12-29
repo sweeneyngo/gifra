@@ -213,6 +213,45 @@ export async function getTemplatePng(id: string): Promise<Buffer | null> {
   return rows[0]?.template_png ?? null;
 }
 
+// The canvas as of the last check, so dashboard views reuse the cron's download
+// instead of hitting wplace again. `region` guards against a re-pinned drawing.
+const LIVE_MAX_AGE_HOURS = 25; // the fallback cron is daily
+
+const regionKey = (p: WplaceProject) =>
+  [p.tile_x, p.tile_y, p.offset_x, p.offset_y, p.width, p.height].join(",");
+
+async function readStoredLive(project: WplaceProject): Promise<Buffer | null> {
+  try {
+    const rows = (await sql`
+      select png from wplace_live
+      where project_id = ${project.id} and region = ${regionKey(project)}
+        and fetched_at > now() - make_interval(hours => ${LIVE_MAX_AGE_HOURS}::int)
+    `) as { png: Buffer }[];
+    return rows[0] ? (await templateToRaw(rows[0].png)).data : null;
+  } catch (err) {
+    console.warn("[wplace] stored canvas unavailable (run db:init?):", err);
+    return null;
+  }
+}
+
+/** Download the live canvas and keep it for later views. */
+async function refreshLive(project: WplaceProject): Promise<Buffer> {
+  const live = await fetchLiveRegion(project);
+  try {
+    const png = await rasterToPng(live, project.width, project.height, 1);
+    await sql`
+      insert into wplace_live (project_id, region, png, fetched_at)
+      values (${project.id}, ${regionKey(project)},
+              decode(${png.toString("base64")}, 'base64'), now())
+      on conflict (project_id) do update
+        set region = excluded.region, png = excluded.png, fetched_at = excluded.fetched_at
+    `;
+  } catch (err) {
+    console.warn("[wplace] couldn't store canvas (run db:init?):", err);
+  }
+  return live;
+}
+
 // ── rendering (for the dashboard) ────────────────────────────────────────────
 
 export type RenderView = "live" | "template" | "diff";
@@ -258,7 +297,7 @@ export async function renderProjectPng(
 
   const [{ data: template }, live] = await Promise.all([
     templateToRaw(png),
-    fetchLiveRegion(project),
+    readStoredLive(project).then((stored) => stored ?? refreshLive(project)),
   ]);
   if (view === "live") return rasterToPng(live, w, h, scale);
 
@@ -315,7 +354,7 @@ export async function takeSnapshot(
 
   const [{ data: template }, live] = await Promise.all([
     templateToRaw(png),
-    fetchLiveRegion(project),
+    refreshLive(project),
   ]);
   const diff = diffPixels(template, live, project.width, project.height);
 

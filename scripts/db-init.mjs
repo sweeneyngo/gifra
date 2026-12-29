@@ -26,6 +26,18 @@ await sql`
 
 console.log("✅ items table ready.");
 
+// Shrunken copies of remote covers, keyed by sha256 of the source URL. Lets the
+// site download each storefront image once instead of on every visit.
+await sql`
+  create table if not exists image_cache (
+    key         text primary key,
+    data        bytea not null,
+    created_at  timestamptz not null default now()
+  )
+`;
+
+console.log("✅ image cache ready.");
+
 // itch.io games surface: personal `score` and play `status` are set by the
 // owner (via the import file); `dev_status`, `platforms`, and `updated_at` are
 // scraped from the page.
@@ -156,6 +168,16 @@ await sql`
 await sql`
   create index if not exists wplace_snapshots_project_time
   on wplace_snapshots (project_id, taken_at desc)
+`;
+
+// Latest downloaded canvas per project, shared by every dashboard view.
+await sql`
+  create table if not exists wplace_live (
+    project_id uuid primary key references wplace_projects(id) on delete cascade,
+    region     text not null,
+    png        bytea not null,
+    fetched_at timestamptz not null default now()
+  )
 `;
 
 console.log("✅ wplace tables ready.");

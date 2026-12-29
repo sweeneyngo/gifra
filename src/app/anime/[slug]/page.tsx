@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAnimeGroupBySlug, listAnimeGroupOptions } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
+import { coverSrc } from "@/lib/images";
 import { scoreColor } from "../marks";
 import { GroupDetail } from "../GroupDetail";
 
@@ -34,7 +35,8 @@ export default async function GroupPage({
     isAdmin(),
   ]);
   if (!data) notFound();
-  const { group, members } = data;
+  const { group } = data;
+  const members = data.members.map((m) => ({ ...m, image_url: coverSrc(m.image_url) }));
 
   return (
     <div className="wrap">

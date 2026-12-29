@@ -8,8 +8,8 @@ import {
 const VIEWS: RenderView[] = ["live", "template", "diff"];
 
 // PNG render of a tracked drawing, upscaled so each canvas pixel is a block.
-// `?view=live|template|diff` (default live). "live"/"diff" hit the wplace
-// backend, so cache briefly to stay polite and keep the dashboard snappy.
+// `?view=live|template|diff` (default live). "live"/"diff" use the
+// canvas stored by the last cron check, so a short CDN cache loses nothing.
 // `?download=1` streams the original 1:1 template PNG as a file attachment.
 export async function GET(
   req: Request,
@@ -45,7 +45,9 @@ export async function GET(
   return new Response(new Uint8Array(png), {
     headers: {
       "Content-Type": "image/png",
-      "Cache-Control": view === "template" ? "public, max-age=3600" : "public, max-age=60",
+      "Cache-Control": view === "template"
+          ? "public, max-age=3600, s-maxage=3600"
+          : "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
     },
   });
 }
