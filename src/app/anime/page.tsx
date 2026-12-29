@@ -6,6 +6,7 @@ import {
   buildAnimeGrid,
 } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
+import { coverSrc } from "@/lib/images";
 import { CoverArt } from "../CoverArt";
 import { AnimeView } from "./AnimeView";
 
@@ -22,7 +23,10 @@ export default async function Anime() {
     listAnimeGroupOptions(),
     isAdmin(),
   ]);
-  const entries = buildAnimeGrid(anime, groupCards);
+  const entries = buildAnimeGrid(
+    anime.map((a) => ({ ...a, image_url: coverSrc(a.image_url) })),
+    groupCards.map((g) => ({ ...g, cover_url: coverSrc(g.cover_url) })),
+  );
 
   return (
     <div className="wrap">
@@ -30,7 +34,7 @@ export default async function Anime() {
 
       {/* Banner image lives at public/banner3.jpg */}
       <header className="banner">
-        <CoverArt src="/banner3.jpg" alt="" objectPosition="center 12%" phSize="64px" />
+        <CoverArt src="/banner3.jpg" alt="" objectPosition="center 12%" phSize="64px" priority />
         <div className="banner-inner">
           <div className="banner-title">
             <span className="eyebrow">{OWNER_HANDLE}</span>

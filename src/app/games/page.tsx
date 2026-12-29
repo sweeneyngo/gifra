@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { listGames } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
+import { coverSrc } from "@/lib/images";
 import { CoverArt } from "../CoverArt";
 import { GamesView } from "./GamesView";
 import { FvnAbout } from "./FvnAbout";
@@ -12,7 +13,8 @@ const PAGE_TITLE = "FVNs";
 const OWNER_HANDLE = "ifuxyl";
 
 export default async function Games() {
-  const [games, admin] = await Promise.all([listGames(), isAdmin()]);
+  const [rows, admin] = await Promise.all([listGames(), isAdmin()]);
+  const games = rows.map((g) => ({ ...g, image_url: coverSrc(g.image_url) }));
 
   return (
     <div className="wrap">
@@ -20,7 +22,7 @@ export default async function Games() {
 
       {/* Banner image lives at public/banner2.jpg */}
       <header className="banner">
-        <CoverArt src="/banner2.jpg" alt="" objectPosition="center 12%" phSize="64px" />
+        <CoverArt src="/banner2.jpg" alt="" objectPosition="center 12%" phSize="64px" priority />
         <div className="banner-inner">
           <div className="banner-title">
             <span className="eyebrow">{OWNER_HANDLE}</span>

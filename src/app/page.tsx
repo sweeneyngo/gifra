@@ -7,6 +7,7 @@ import {
 } from "simple-icons";
 import { listItems } from "@/lib/db";
 import { isAdmin } from "@/lib/auth";
+import { coverSrc } from "@/lib/images";
 import { TopActions } from "./TopActions";
 import { CoverArt } from "./CoverArt";
 import { WishlistView } from "./WishlistView";
@@ -18,7 +19,8 @@ const PAGE_TITLE = "My Wishlist";
 const OWNER_HANDLE = "ifuxyl";
 
 export default async function Home() {
-  const [items, admin] = await Promise.all([listItems(), isAdmin()]);
+  const [rows, admin] = await Promise.all([listItems(), isAdmin()]);
+  const items = rows.map((i) => ({ ...i, image_url: coverSrc(i.image_url) }));
 
   return (
     <div className="wrap">
@@ -26,7 +28,7 @@ export default async function Home() {
 
       {/* Banner image lives at public/banner.jpg */}
       <header className="banner">
-        <CoverArt src="/banner.jpg" alt="" objectPosition="center 12%" phSize="64px" />
+        <CoverArt src="/banner.jpg" alt="" objectPosition="center 12%" phSize="64px" priority />
         <div className="banner-inner">
           <div className="banner-title">
             <span className="eyebrow">{OWNER_HANDLE}</span>

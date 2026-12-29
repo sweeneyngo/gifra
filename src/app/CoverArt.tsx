@@ -12,13 +12,15 @@ export function CoverArt({
   alt,
   objectPosition,
   phSize = "46%",
+  priority = false,
 }: {
   src: string | null;
   alt: string;
   objectPosition?: string;
   phSize?: number | string;
+  priority?: boolean; // above the fold: load right away, don't wait for JS
 }) {
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(priority);
   const imgRef = useRef<HTMLImageElement>(null);
 
   // If the image finished loading before React hydrated (cache/fast net),
@@ -40,7 +42,8 @@ export function CoverArt({
           className="cover-img"
           src={src}
           alt={alt}
-          loading="lazy"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
           style={{ opacity: loaded ? 1 : 0, objectPosition }}
           onLoad={() => setLoaded(true)}
         />

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { GameWithReview } from "@/lib/db";
+import { coverSrc } from "@/lib/images";
 import { CoverArt } from "../../CoverArt";
 import {
   scoreColor,
@@ -36,7 +37,7 @@ export function ReviewArticle({
       <article className="article">
         <div className="article-hero">
           <CoverArt
-            src={game.image_url}
+            src={coverSrc(game.image_url)}
             alt=""
             objectPosition={`${game.focal_x}% ${game.focal_y}%`}
             phSize="64px"

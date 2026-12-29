@@ -31,7 +31,13 @@ export function r2Configured(): boolean {
 export async function presign(
   key: string,
   expiresIn = 3600,
-  opts?: { downloadFilename?: string; responseContentType?: string },
+  opts?: {
+    downloadFilename?: string;
+    responseContentType?: string;
+    // Sign as of the start of the UTC day, so the URL stays identical all day
+    // and browsers can reuse their copy. Pick an `expiresIn` well over 24h.
+    stableDaily?: boolean;
+  },
 ): Promise<string | null> {
   const c = client();
   const bucket = process.env.R2_BUCKET;
@@ -55,8 +61,16 @@ export async function presign(
         ...(opts?.responseContentType
           ? { ResponseContentType: opts.responseContentType }
           : {}),
+        ...(opts?.stableDaily
+          ? { ResponseCacheControl: "private, max-age=86400" }
+          : {}),
       }),
-      { expiresIn },
+      {
+        expiresIn,
+        ...(opts?.stableDaily
+          ? { signingDate: new Date(new Date().setUTCHours(0, 0, 0, 0)) }
+          : {}),
+      },
     );
   } catch {
     return null;

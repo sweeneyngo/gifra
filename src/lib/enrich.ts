@@ -388,15 +388,17 @@ export async function enrich(url: string): Promise<Enriched> {
   const store = storeName(url);
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), 10000);
     const res = await fetch(url, {
       headers: { "User-Agent": UA, Accept: "text/html" },
       signal: controller.signal,
       redirect: "follow",
     });
     clearTimeout(timeout);
-    if (!res.ok)
+    if (!res.ok) {
+      console.warn(`[enrich] ${url} answered ${res.status}`);
       return { url, title: null, image_url: null, store, focal_x: 50, focal_y: 50, ...NO_ITCH };
+    }
 
     const html = await res.text();
     const root = parse(html);
@@ -453,8 +455,9 @@ export async function enrich(url: string): Promise<Enriched> {
       rating_value: itch?.rating_value ?? null,
       rating_count: itch?.rating_count ?? null,
     };
-  } catch {
+  } catch (err) {
     // Timeout, DNS failure, blocked, etc. — degrade to a bare link.
+    console.warn(`[enrich] ${url} failed:`, err);
     return { url, title: null, image_url: null, store, focal_x: 50, focal_y: 50, ...NO_ITCH };
   }
 }
